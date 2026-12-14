@@ -1,0 +1,14 @@
+{
+  "records_sha256": "ec9ea3dc8fa2b16cab1b47f6d21b754f39bd8aa24f4f95cc80ef2b935bcec6bc",
+  "counts": {
+    "AgencySettings": 1,
+    "Property": 8,
+    "PropertyPhoto": 8,
+    "Client": 6,
+    "Interaction": 5,
+    "Appointment": 5,
+    "Deal": 3
+  },
+  "file_count": 8,
+  "files_sha256": "e44ed57e8707845897279d600b6832807a1bfeff7528c38273ace225198bc103"
+}

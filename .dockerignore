@@ -1,0 +1,12 @@
+.git
+.venv
+.env
+.local
+media
+tmp
+output
+node_modules
+__pycache__
+*.pdf
+*.docx
+*.lsf

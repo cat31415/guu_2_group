@@ -1,0 +1,77 @@
+Creating test database for alias 'default' ('test_kvartal')...
+Found 42 test(s).
+Operations to perform:
+  Synchronize unmigrated apps: messages, staticfiles
+  Apply all migrations: admin, auth, contenttypes, crm, sessions
+Synchronizing apps without migrations:
+  Creating tables...
+    Running deferred SQL...
+Running migrations:
+  Applying contenttypes.0001_initial... OK
+  Applying auth.0001_initial... OK
+  Applying admin.0001_initial... OK
+  Applying admin.0002_logentry_remove_auto_add... OK
+  Applying admin.0003_logentry_add_action_flag_choices... OK
+  Applying contenttypes.0002_remove_content_type_name... OK
+  Applying auth.0002_alter_permission_name_max_length... OK
+  Applying auth.0003_alter_user_email_max_length... OK
+  Applying auth.0004_alter_user_username_opts... OK
+  Applying auth.0005_alter_user_last_login_null... OK
+  Applying auth.0006_require_contenttypes_0002... OK
+  Applying auth.0007_alter_validators_add_error_messages... OK
+  Applying auth.0008_alter_user_username_max_length... OK
+  Applying auth.0009_alter_user_last_name_max_length... OK
+  Applying auth.0010_alter_group_name_max_length... OK
+  Applying auth.0011_update_proxy_permissions... OK
+  Applying auth.0012_alter_user_first_name_max_length... OK
+  Applying crm.0001_initial... OK
+  Applying sessions.0001_initial...test_01_database_is_postgresql (crm.tests.CRMScenarios.test_01_database_is_postgresql) ... ok
+test_02_anonymous_cannot_read_records_or_photos (crm.tests.CRMScenarios.test_02_anonymous_cannot_read_records_or_photos) ... ok
+test_03_login_and_logout (crm.tests.CRMScenarios.test_03_login_and_logout) ... ok
+test_04_employee_cannot_change_settings_or_enter_admin (crm.tests.CRMScenarios.test_04_employee_cannot_change_settings_or_enter_admin) ... ok
+test_05_user_without_role_is_denied (crm.tests.CRMScenarios.test_05_user_without_role_is_denied) ... ok
+test_06_csrf_is_required (crm.tests.CRMScenarios.test_06_csrf_is_required) ... ok
+test_07_create_property_with_multiple_photos (crm.tests.CRMScenarios.test_07_create_property_with_multiple_photos) ... ok
+test_08_invalid_second_photo_prevents_entire_create (crm.tests.CRMScenarios.test_08_invalid_second_photo_prevents_entire_create) ... ok
+test_09_coordinate_pair_and_range (crm.tests.CRMScenarios.test_09_coordinate_pair_and_range) ... ok
+test_10_nonpositive_values_rejected (crm.tests.CRMScenarios.test_10_nonpositive_values_rejected) ... ok
+test_11_property_edit_persists (crm.tests.CRMScenarios.test_11_property_edit_persists) ... ok
+test_12_property_search_and_filters (crm.tests.CRMScenarios.test_12_property_search_and_filters) ... ok
+test_13_malformed_price_filter_never_crashes (crm.tests.CRMScenarios.test_13_malformed_price_filter_never_crashes) ... ok
+test_14_create_client_and_validate_contacts (crm.tests.CRMScenarios.test_14_create_client_and_validate_contacts) ... ok
+test_15_interaction_is_linked_and_author_is_authenticated_user (crm.tests.CRMScenarios.test_15_interaction_is_linked_and_author_is_authenticated_user) ... ok
+test_16_appointment_roundtrip_uses_moscow_time (crm.tests.CRMScenarios.test_16_appointment_roundtrip_uses_moscow_time) ... ok
+test_17_appointment_end_before_start_rejected (crm.tests.CRMScenarios.test_17_appointment_end_before_start_rejected) ... ok
+test_18_overlapping_agent_is_rejected (crm.tests.CRMScenarios.test_18_overlapping_agent_is_rejected) ... ok
+test_19_overlapping_property_is_rejected (crm.tests.CRMScenarios.test_19_overlapping_property_is_rejected) ... ok
+test_20_overlapping_client_is_rejected (crm.tests.CRMScenarios.test_20_overlapping_client_is_rejected) ... ok
+test_21_adjacent_events_and_self_edit_allowed (crm.tests.CRMScenarios.test_21_adjacent_events_and_self_edit_allowed) ... ok
+test_22_cancellation_frees_slot (crm.tests.CRMScenarios.test_22_cancellation_frees_slot) ... ok
+test_23_map_only_includes_located_objects_and_zero_is_valid (crm.tests.CRMScenarios.test_23_map_only_includes_located_objects_and_zero_is_valid) ... ok
+test_24_map_escapes_user_text (crm.tests.CRMScenarios.test_24_map_escapes_user_text) ... ok
+test_25_commission_examples_and_half_up (crm.tests.CRMScenarios.test_25_commission_examples_and_half_up) ... ok
+test_26_server_ignores_posted_commission (crm.tests.CRMScenarios.test_26_server_ignores_posted_commission) ... ok
+test_27_default_rate_changes_only_new_deals (crm.tests.CRMScenarios.test_27_default_rate_changes_only_new_deals) ... ok
+test_28_completed_deal_marks_property_sold_and_cancels_events (crm.tests.CRMScenarios.test_28_completed_deal_marks_property_sold_and_cancels_events) ... ok
+test_29_second_sale_is_rejected (crm.tests.CRMScenarios.test_29_second_sale_is_rejected) ... ok
+test_30_completed_deal_is_immutable (crm.tests.CRMScenarios.test_30_completed_deal_is_immutable) ... ok
+test_31_sold_property_cannot_be_reactivated (crm.tests.CRMScenarios.test_31_sold_property_cannot_be_reactivated) ... ok
+test_32_invalid_deal_does_not_change_property (crm.tests.CRMScenarios.test_32_invalid_deal_does_not_change_property) ... ok
+test_33_new_events_on_sold_or_archived_property_rejected (crm.tests.CRMScenarios.test_33_new_events_on_sold_or_archived_property_rejected) ... ok
+test_34_dashboard_excludes_unfinished_commission (crm.tests.CRMScenarios.test_34_dashboard_excludes_unfinished_commission) ... ok
+test_35_referenced_records_cannot_be_deleted (crm.tests.CRMScenarios.test_35_referenced_records_cannot_be_deleted) ... ok
+test_36_database_constraints_defend_direct_invalid_write (crm.tests.CRMScenarios.test_36_database_constraints_defend_direct_invalid_write) ... ok
+test_37_photo_delete_is_post_only_and_authorized (crm.tests.CRMScenarios.test_37_photo_delete_is_post_only_and_authorized) ... ok
+test_38_all_pages_render_and_missing_record_returns_404 (crm.tests.CRMScenarios.test_38_all_pages_render_and_missing_record_returns_404) ... ok
+test_39_seed_is_idempotent_and_never_resets_password (crm.tests.CRMScenarios.test_39_seed_is_idempotent_and_never_resets_password) ... ok
+test_40_calendar_bad_month_is_handled (crm.tests.CRMScenarios.test_40_calendar_bad_month_is_handled) ... ok
+test_41_concurrent_sales_allow_exactly_one_completion (crm.tests.ConcurrentWrites.test_41_concurrent_sales_allow_exactly_one_completion) ... ok
+test_42_concurrent_appointments_allow_exactly_one_booking (crm.tests.ConcurrentWrites.test_42_concurrent_appointments_allow_exactly_one_booking) ... ok
+
+----------------------------------------------------------------------
+Ran 42 tests in 2.516s
+
+OK
+Destroying test database for alias 'default' ('test_kvartal')...
+ OK
+System check identified no issues (0 silenced).

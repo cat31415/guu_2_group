@@ -1,0 +1,23 @@
+.venv/
+.env
+.env.*
+!.env.example
+.local/
+media/
+/backup/
+staticfiles/
+__pycache__/
+*.py[cod]
+tmp/
+.playwright-cli/
+node_modules/
+*.log
+.coverage
+
+# Локальный архив комплекта и предоставленные учебные материалы
+/output/*.zip
+/MiniERP (3).lsf
+/Отчёт (2).docx
+/Отчёт (3).docx
+/ПО_отчет_примерная_структура_23_12_2024 (1).docx
+/Стандарт (2) (1) (2) (2).pdf
