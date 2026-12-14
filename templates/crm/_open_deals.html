@@ -1,0 +1,15 @@
+{% regroup open_deals by property_id as groups %}
+{% for group in groups %}
+  <aside class="message deal-warning" data-open-deals="{{ group.grouper }}"
+         {% if group.grouper|stringformat:"s" != selected_property|stringformat:"s" %}hidden{% endif %}>
+    <strong>По объекту есть другие незавершённые сделки.</strong>
+    Проверьте их отдельно. При продаже они не отменяются автоматически.
+    <ul>
+      {% for other in group.list %}
+        <li><a class="text-link" href="{{ other.get_absolute_url }}" target="_blank" rel="noopener">
+          № {{ other.pk|stringformat:'04d' }} · {{ other.client.name }} · {{ other.get_status_display }} ↗
+        </a></li>
+      {% endfor %}
+    </ul>
+  </aside>
+{% endfor %}

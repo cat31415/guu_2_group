@@ -1,8 +1,7 @@
 import calendar as cal
 import mimetypes
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from functools import wraps
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
@@ -17,12 +16,20 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 from .forms import PropertyForm, ClientForm, InteractionForm, AppointmentForm, DealForm, SettingsForm
 from .models import AgencySettings, Property, PropertyPhoto, Client, Appointment, Deal
-from .services import save_appointment, save_deal, save_property
+from .services import save_appointment, save_deal, save_property, save_client
 
 def access(perm):
     def decorator(view):
         return login_required(permission_required('crm.' + perm, raise_exception=True)(view))
     return decorator
+
+def new_record_defaults(request):
+    initial = {'agent': request.user.pk}
+    for field in ('property', 'client'):
+        value = request.GET.get(field, '')
+        if value.isdecimal():
+            initial[field] = value
+    return initial
 
 def add_validation(form, error):
     # Cross-record failures belong at form level and cannot crash on an excluded model field.
@@ -31,6 +38,16 @@ def add_validation(form, error):
 
 def page_for(request, items):
     return Paginator(items, 12).get_page(request.GET.get('page'))
+
+def card_events(request, record):
+    events = record.appointments.select_related('property', 'client', 'agent')
+    upcoming = Q(status=Appointment.Status.PLANNED, ends_at__gt=timezone.now())
+    history = events.exclude(upcoming).order_by('-starts_at', '-pk')
+    return {
+        'events': events.filter(upcoming),
+        'history': Paginator(history, 10).get_page(request.GET.get('page')),
+    }
+
 
 def money_filter(qs, request, field='price'):
     errors = []
@@ -85,7 +102,11 @@ def property_list(request):
 @access('view_property')
 def property_detail(request, pk):
     prop = get_object_or_404(Property.objects.select_related('agent').prefetch_related('photos'),pk=pk)
-    return render(request,'crm/property_detail.html',{'page_title':prop.title,'object':prop,'events':prop.appointments.select_related('client','agent')[:10],'deals':prop.deals.select_related('client','agent')})
+    return render(request, 'crm/property_detail.html', {
+        'page_title': prop.title, 'object': prop,
+        'deals': prop.deals.select_related('client', 'agent'),
+        **card_events(request, prop),
+    })
 
 @login_required
 def property_form(request, pk=None):
@@ -93,7 +114,7 @@ def property_form(request, pk=None):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     instance = get_object_or_404(Property,pk=pk) if pk else None
-    form = PropertyForm(request.POST or None,request.FILES or None,instance=instance,initial={'agent':request.user.pk})
+    form = PropertyForm(request.POST or None,request.FILES or None,instance=instance,initial=None if instance else {'agent': request.user.pk})
     if request.method=='POST' and form.is_valid():
         try:
             with transaction.atomic():
@@ -139,7 +160,12 @@ def client_list(request):
 @access('view_client')
 def client_detail(request,pk):
     client=get_object_or_404(Client.objects.select_related('agent'),pk=pk)
-    return render(request,'crm/client_detail.html',{'page_title':client.name,'object':client,'interactions':client.interactions.select_related('author'),'events':client.appointments.select_related('property','agent')[:10],'deals':client.deals.select_related('property','agent')})
+    return render(request, 'crm/client_detail.html', {
+        'page_title': client.name, 'object': client,
+        'interactions': client.interactions.select_related('author'),
+        'deals': client.deals.select_related('property', 'agent'),
+        **card_events(request, client),
+    })
 
 @login_required
 def client_form(request,pk=None):
@@ -147,11 +173,14 @@ def client_form(request,pk=None):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     instance=get_object_or_404(Client,pk=pk) if pk else None
-    form=ClientForm(request.POST or None,instance=instance,initial={'agent':request.user.pk})
+    form=ClientForm(request.POST or None,instance=instance,initial=None if instance else {'agent': request.user.pk})
     if request.method=='POST' and form.is_valid():
-        client=form.save()
-        messages.success(request,'Клиент сохранён.')
-        return redirect(client)
+        try:
+            client = save_client(form.save(commit=False))
+            messages.success(request,'Клиент сохранён.')
+            return redirect(client)
+        except ValidationError as error:
+            add_validation(form, error)
     return render(request,'crm/form.html',{'page_title':'Редактирование клиента' if pk else 'Новый клиент','form':form,'back':instance.get_absolute_url() if instance else reverse('client_list')})
 
 @access('add_interaction')
@@ -173,11 +202,16 @@ def calendar(request):
     today=timezone.localdate()
     try:
         month=datetime.strptime(request.GET.get('month',today.strftime('%Y-%m')),'%Y-%m').date().replace(day=1)
-        if not 2000<=month.year<=2100: raise ValueError
+        if not Appointment.MIN_YEAR <= month.year <= Appointment.MAX_YEAR:
+            raise ValueError
     except ValueError:
         month=today.replace(day=1)
     prev=(month-timedelta(days=1)).replace(day=1)
     next_month=(month.replace(day=28)+timedelta(days=4)).replace(day=1)
+    if prev.year < Appointment.MIN_YEAR:
+        prev = None
+    if next_month.year > Appointment.MAX_YEAR:
+        next_month = None
     grid=cal.Calendar(0).monthdatescalendar(month.year,month.month)
     qs=Appointment.objects.select_related('property','client','agent').filter(starts_at__date__gte=grid[0][0],starts_at__date__lte=grid[-1][-1])
     if status:=request.GET.get('status',''):
@@ -188,7 +222,12 @@ def calendar(request):
     days=[]
     for week in grid:
         days.append([{'date':d,'current':d.month==month.month,'today':d==today,'events':[e for e in events if timezone.localdate(e.starts_at)==d]} for d in week])
-    return render(request,'crm/calendar.html',{'page_title':'Календарь','month':month,'prev':prev,'next':next_month,'weeks':days,'events':events,'statuses':Appointment.Status.choices,'kinds':Appointment.Kind.choices})
+    return render(request, 'crm/calendar.html', {
+        'page_title': 'Календарь', 'month': month, 'prev': prev, 'next': next_month,
+        'min_year': Appointment.MIN_YEAR, 'max_year': Appointment.MAX_YEAR,
+        'weeks': days, 'events': events,
+        'statuses': Appointment.Status.choices, 'kinds': Appointment.Kind.choices,
+    })
 
 @access('view_appointment')
 def appointment_detail(request,pk):
@@ -201,11 +240,10 @@ def appointment_form(request,pk=None):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     instance=get_object_or_404(Appointment,pk=pk) if pk else None
-    initial={'agent':request.user.pk}
-    for field in ['property','client']:
-        if (v:=request.GET.get(field,'')) and v.isdigit(): initial[field]=v
-    now=timezone.now().replace(second=0,microsecond=0)+timedelta(hours=1)
-    initial.update(starts_at=now,ends_at=now+timedelta(hours=1))
+    initial = {} if instance else new_record_defaults(request)
+    if not instance:
+        start = timezone.now().replace(second=0, microsecond=0) + timedelta(hours=1)
+        initial.update(starts_at=start, ends_at=start + timedelta(hours=1))
     form=AppointmentForm(request.POST or None,instance=instance,initial=initial)
     if request.method=='POST' and form.is_valid():
         try:
@@ -229,10 +267,20 @@ def deal_list(request):
     if status:=request.GET.get('status',''): qs=qs.filter(status=status)
     return render(request,'crm/deals.html',{'page_title':'Сделки','page':page_for(request,qs),'total':qs.count(),'statuses':Deal.Status.choices,'completed_commission':qs.filter(status=Deal.Status.COMPLETED).aggregate(v=Sum('commission_amount'))['v'] or 0})
 
+def other_open_deals(deal):
+    others = Deal.objects.filter(status__in=(Deal.Status.DRAFT, Deal.Status.SIGNED))
+    if deal:
+        others = others.filter(property_id=deal.property_id).exclude(pk=deal.pk)
+    return others.select_related('client').only('property_id', 'client__name', 'status').order_by('property_id', 'pk')
+
+
 @access('view_deal')
 def deal_detail(request,pk):
     deal=get_object_or_404(Deal.objects.select_related('property','client','agent'),pk=pk)
-    return render(request,'crm/deal_detail.html',{'page_title':f'Сделка № {deal.pk:04}','object':deal})
+    return render(request, 'crm/deal_detail.html', {
+        'page_title': f'Сделка № {deal.pk:04}', 'object': deal,
+        'open_deals': other_open_deals(deal),
+    })
 
 @login_required
 def deal_form(request,pk=None):
@@ -240,12 +288,10 @@ def deal_form(request,pk=None):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     instance=get_object_or_404(Deal,pk=pk) if pk else None
-    if instance and instance.status==Deal.Status.COMPLETED:
+    if instance and instance.status == Deal.Status.COMPLETED and request.method != 'POST':
         messages.info(request,'Завершённая сделка доступна только для просмотра.')
         return redirect(instance)
-    initial={'agent':request.user.pk}
-    for field in ['property','client']:
-        if (v:=request.GET.get(field,'')) and v.isdigit(): initial[field]=v
+    initial = {} if instance else new_record_defaults(request)
     form=DealForm(request.POST or None,instance=instance,initial=initial)
     if request.method=='POST' and form.is_valid():
         try:
@@ -254,9 +300,18 @@ def deal_form(request,pk=None):
             return redirect(deal)
         except ValidationError as error:
             add_validation(form,error)
-        except IntegrityError:
+        except IntegrityError as error:
+            if getattr(getattr(error.__cause__, 'diag', None), 'constraint_name', None) != 'one_completed_deal_per_property':
+                raise
             form.add_error(None,'Объект уже продан. Обновите страницу и проверьте связанные сделки.')
-    return render(request,'crm/form.html',{'page_title':'Редактирование сделки' if pk else 'Новая сделка','form':form,'back':instance.get_absolute_url() if instance else reverse('deal_list'),'form_kind':'deal','subtitle':'При завершении сделки объект получает статус «Продан», его запланированные события отменяются. Завершённая сделка доступна только для просмотра.'})
+    open_deals = other_open_deals(instance) if request.user.has_perm('crm.view_deal') else []
+    return render(request, 'crm/form.html', {
+        'page_title': 'Редактирование сделки' if pk else 'Новая сделка',
+        'form': form, 'form_kind': 'deal', 'open_deals': open_deals,
+        'back': instance.get_absolute_url() if instance else reverse('deal_list'),
+        'subtitle': 'При завершении сделки объект получает статус «Продан», его запланированные '
+                    'события отменяются. Завершённая сделка доступна только для просмотра.',
+    })
 
 @access('change_agencysettings')
 def agency_settings(request):

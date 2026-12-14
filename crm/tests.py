@@ -4,6 +4,7 @@ import tempfile
 from datetime import timedelta
 from decimal import Decimal
 from PIL import Image
+from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
@@ -127,7 +128,7 @@ class CRMScenarios(TestCase):
             with self.subTest(field=field,value=value):self.assertFalse(PropertyForm(data).is_valid())
 
     def test_11_property_edit_persists(self):
-        data=self.property_payload();data['title']='Обновлённый объект'
+        data=self.property_payload(version=self.prop.version);data['title']='Обновлённый объект'
         response=self.client.post(reverse('property_edit',args=[self.prop.pk]),data)
         self.assertEqual(response.status_code,302)
         self.prop.refresh_from_db();self.assertEqual(self.prop.title,'Обновлённый объект')
@@ -292,6 +293,242 @@ class CRMScenarios(TestCase):
         for month in ['not-a-month','9999-12','0001-01','2101-01']:
             with self.subTest(month=month):self.assertEqual(self.client.get('/calendar/',{'month':month}).status_code,200)
 
+    def edit_data(self, url):
+        """Post the values actually rendered in the browser, including hidden fields."""
+        form = self.client.get(url).context['form']
+        data = {}
+        for field in form:
+            if field.field.disabled or field.name == 'photos':
+                continue
+            value = field.value()
+            if isinstance(field.field.widget, forms.DateTimeInput):
+                value = field.field.widget.format_value(value)
+            data[field.name] = '' if value is None else str(value)
+        return data
+
+    def test_edit_preserves_assignment_relations_and_interval(self):
+        event = save_appointment(self.event(agent=self.other, property=self.prop2, client=self.person2))
+        deal = save_deal(self.deal(agent=self.other, property=self.prop2, client=self.person2))
+        for obj, note in [(self.prop2, 'description'), (self.person2, 'request'),
+                          (event, 'notes'), (deal, 'notes')]:
+            with self.subTest(model=obj._meta.model_name):
+                url = obj.get_absolute_url() + 'edit/'
+                data = self.edit_data(url + f'?client={self.person.pk}&property={self.prop.pk}')
+                self.assertEqual(data['agent'], str(self.other.pk))
+                data[note] = 'Только примечание'
+                self.assertRedirects(self.client.post(url, data), obj.get_absolute_url())
+                before = obj.__dict__.copy()
+                obj.refresh_from_db()
+                self.assertEqual(getattr(obj, note), data[note])
+                for name in ('agent_id', 'client_id', 'property_id', 'starts_at', 'ends_at'):
+                    if name in before:
+                        self.assertEqual(getattr(obj, name), before[name])
+
+    def test_prefill_only_new_event_and_intentional_reassignment(self):
+        data = self.edit_data(f'/events/new/?property={self.prop2.pk}&client={self.person2.pk}')
+        self.assertEqual(data['agent'], str(self.agent.pk))
+        self.assertEqual(data['client'], str(self.person2.pk))
+        self.assertEqual(data['property'], str(self.prop2.pk))
+        url = self.person.get_absolute_url() + 'edit/'
+        self.assertEqual(self.client.post(url, dict(self.edit_data(url), agent=self.other.pk)).status_code, 302)
+        self.person.refresh_from_db()
+        self.assertEqual(self.person.agent, self.other)
+
+    def test_stale_forms_preserve_new_data_and_show_unsaved_input(self):
+        event = save_appointment(self.event())
+        deal = save_deal(self.deal())
+        for obj, note in [(self.prop, 'description'), (self.person, 'request'),
+                          (event, 'notes'), (deal, 'notes')]:
+            with self.subTest(model=obj._meta.model_name):
+                url = obj.get_absolute_url() + 'edit/'
+                first = self.edit_data(url)
+                second = self.edit_data(url)
+                self.assertEqual(self.client.post(url, dict(first, **{note: 'Первая правка'})).status_code, 302)
+                second[note] = 'Вторая правка'
+                if obj == self.prop:
+                    second['photos'] = [picture()]
+                response = self.client.post(url, second)
+                self.assertContains(response, 'Запись уже изменена')
+                self.assertContains(response, 'Вторая правка')
+                self.assertContains(response, obj.get_absolute_url())
+                obj.refresh_from_db()
+                self.assertEqual(getattr(obj, note), 'Первая правка')
+                self.assertEqual(obj.version, 2)
+        self.assertFalse(PropertyPhoto.objects.exists())
+
+    def test_version_required_and_not_refreshed_on_validation_error(self):
+        url = self.person.get_absolute_url() + 'edit/'
+        data = self.edit_data(url)
+        self.assertIn('version', data)
+        self.assertContains(self.client.get(url), 'type="hidden" name="version"')
+        for bad in ['', 'oops', '0']:
+            self.assertEqual(self.client.post(url, dict(data, version=bad)).status_code, 200)
+        self.assertEqual(self.client.post(url, dict(data, budget='456')).status_code, 302)
+        response = self.client.post(url, dict(data, phone=''))
+        self.assertEqual(response.context['form']['version'].value(), data['version'])
+        self.assertContains(self.client.post(url, data), 'Запись уже изменена')
+        self.person.refresh_from_db()
+        self.assertEqual(self.person.budget, 456)
+
+    def test_automatic_changes_invalidate_open_forms(self):
+        for prop, action in [(self.prop, 'sale'), (self.prop2, 'archive')]:
+            with self.subTest(action=action):
+                event = save_appointment(self.event(property=prop))
+                event_url = event.get_absolute_url() + 'edit/'
+                prop_url = prop.get_absolute_url() + 'edit/'
+                event_data = self.edit_data(event_url)
+                prop_data = self.edit_data(prop_url)
+                if action == 'sale':
+                    save_deal(self.deal(status='completed'))
+                else:
+                    prop.status = 'archived'
+                    save_property(prop)
+                for url, data in [(event_url, dict(event_data, status='done')), (prop_url, prop_data)]:
+                    self.assertContains(self.client.post(url, data), 'Запись уже изменена')
+                event.refresh_from_db()
+                prop.refresh_from_db()
+                self.assertEqual(event.status, 'cancelled')
+                self.assertEqual(prop.status, 'sold' if action == 'sale' else 'archived')
+
+    def test_upcoming_before_paginated_history_on_both_cards(self):
+        old = [save_appointment(self.event(status='done',
+               starts_at=timezone.now() - timedelta(days=i+1),
+               ends_at=timezone.now() - timedelta(days=i+1) + timedelta(hours=1)))
+               for i in range(11)]
+        running = save_appointment(self.event(starts_at=timezone.now()-timedelta(minutes=5),
+                                              ends_at=timezone.now()+timedelta(minutes=5)))
+        future = save_appointment(self.event())
+        for obj in [self.prop, self.person]:
+            with self.subTest(model=obj._meta.model_name):
+                first = self.client.get(obj.get_absolute_url())
+                self.assertEqual(list(first.context['events']), [running, future])
+                self.assertContains(first, future.get_absolute_url())
+                self.assertContains(first, old[0].get_absolute_url())
+                self.assertNotContains(first, old[-1].get_absolute_url())
+                self.assertContains(first, 'page=2')
+                second = self.client.get(obj.get_absolute_url(), {'page': 2})
+                self.assertContains(second, old[-1].get_absolute_url())
+                self.assertContains(second, future.get_absolute_url())
+
+    def test_calendar_limits_in_moscow_time(self):
+        url = '/events/new/'
+        data = self.edit_data(url)
+        data.update(property=self.prop.pk, client=self.person.pk)
+        for start, end, error in [
+            ('1999-12-31T23:59','2000-01-01T00:01','starts_at'),
+            ('2100-12-31T23:59','2101-01-01T00:01','ends_at'),
+        ]:
+            response = self.client.post(url, dict(data, starts_at=start, ends_at=end))
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(error, response.context['form'].errors)
+        for start, end, blocked in [
+            ('2000-01-01T00:00','2000-01-01T01:00','Предыдущий месяц'),
+            ('2100-12-31T23:00','2100-12-31T23:59','Следующий месяц'),
+        ]:
+            self.assertEqual(self.client.post(url, dict(data, starts_at=start, ends_at=end)).status_code, 302)
+            month = self.client.get('/calendar/', {'month': start[:7]})
+            self.assertNotContains(month, 'aria-label="' + blocked + '"')
+            self.assertContains(month, self.person.name)
+
+    def test_legacy_event_outside_range_can_be_corrected(self):
+        event = self.event()
+        event.starts_at = event.starts_at.replace(year=2102, month=5, day=1, hour=10)
+        event.ends_at = event.starts_at + timedelta(hours=1)
+        event.save()
+        self.assertContains(self.client.get(self.prop.get_absolute_url()), event.get_absolute_url())
+        url = event.get_absolute_url() + 'edit/'
+        data = self.edit_data(url)
+        data.update(starts_at='2030-01-01T10:00', ends_at='2030-01-01T11:00')
+        self.assertRedirects(self.client.post(url, data), event.get_absolute_url())
+
+    def test_only_eligible_agents_or_existing_assignment(self):
+        outsider = get_user_model().objects.create_user('outside')
+        self.other.is_active = False
+        self.other.save()
+        for url in ['/clients/new/', '/events/new/', '/deals/new/', '/properties/new/']:
+            agents = self.client.get(url).context['form'].fields['agent'].queryset
+            self.assertCountEqual(agents, [self.agent, self.admin])
+        for agent in (outsider, self.other):
+            response = self.client.post('/properties/new/', dict(self.property_payload(), agent=agent.pk))
+            self.assertIn('agent', response.context['form'].errors)
+        url = self.person2.get_absolute_url() + 'edit/'
+        self.assertEqual(self.client.post(url, self.edit_data(url)).status_code, 302)
+        self.person2.refresh_from_db()
+        self.assertEqual(self.person2.agent, self.other)
+
+    def test_photo_count_with_csrf_and_no_javascript(self):
+        browser = HttpClient(enforce_csrf_checks=True)
+        browser.force_login(self.agent)
+        url = '/properties/new/'
+        browser.get(url)
+        for count in (11, 25, 10):
+            data = self.property_payload(photos=[picture(f'{i}.jpg') for i in range(count)],
+                                         csrfmiddlewaretoken=browser.cookies['csrftoken'].value)
+            response = browser.post(url, data)
+            objects = Property.objects.filter(title=data['title'])
+            if count > 10:
+                self.assertContains(response, 'не более 10 фотографий', status_code=response.status_code)
+                self.assertIn(response.status_code, (200, 400))
+                self.assertNotContains(response, 'TooManyFilesSent', status_code=response.status_code)
+                self.assertFalse(objects.exists())
+            else:
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(objects.get().photos.count(), 10)
+
+    def test_phone_requires_seven_digits(self):
+        data = dict(name='Тест', agent=self.agent.pk, status='new')
+        for phone in ['-------', '(123) 456-', '1234567x']:
+            response = self.client.post('/clients/new/', dict(data, phone=phone))
+            self.assertEqual(response.status_code, 200)
+            self.assertIn('phone', response.context['form'].errors)
+        self.assertEqual(self.client.post('/clients/new/', dict(data, phone='+7 (123) 45-6')).status_code, 302)
+
+    def test_duplicate_sale_has_readable_error(self):
+        save_deal(self.deal(status='completed'))
+        data = self.edit_data('/deals/new/')
+        data.update(status='completed', property=self.prop.pk, client=self.person.pk, amount='100')
+        response = self.client.post('/deals/new/', data)
+        self.assertContains(response, 'Объект уже продан')
+        self.assertNotContains(response, 'one_completed_deal_per_property')
+        self.assertEqual(Deal.objects.count(), 1)
+
+    def test_edit_opened_before_completion_keeps_unsaved_notes(self):
+        deal = save_deal(self.deal())
+        url = deal.get_absolute_url() + 'edit/'
+        data = self.edit_data(url)
+        deal.status = 'completed'
+        save_deal(deal)
+        response = self.client.post(url, dict(data, notes='Отложенная правка'))
+        self.assertContains(response, 'Запись уже изменена')
+        self.assertContains(response, 'Отложенная правка')
+        deal.refresh_from_db()
+        self.assertEqual(deal.status, 'completed')
+        self.assertEqual(deal.notes, '')
+
+    def test_open_deals_linked_and_manually_cancelled(self):
+        signed = save_deal(self.deal(status='signed', client=self.person2))
+        draft = save_deal(self.deal())
+        url = draft.get_absolute_url() + 'edit/'
+        self.assertContains(self.client.get(url), signed.get_absolute_url())
+        data = self.edit_data(url)
+        self.assertEqual(self.client.post(url, dict(data, status='completed')).status_code, 302)
+        self.assertContains(self.client.get(draft.get_absolute_url()), signed.get_absolute_url())
+        signed.refresh_from_db()
+        self.assertEqual(signed.status, 'signed')
+        url = signed.get_absolute_url() + 'edit/'
+        data = self.edit_data(url)
+        self.assertContains(self.client.post(url, dict(data, status='completed')), 'Объект уже продан')
+        self.assertRedirects(self.client.post(url, dict(data, status='cancelled')), signed.get_absolute_url())
+        self.assertNotContains(self.client.get(draft.get_absolute_url()), signed.get_absolute_url())
+        self.assertEqual(Deal.objects.filter(status='completed').count(), 1)
+
+    def test_agency_name_visible_to_employee(self):
+        self.client.force_login(self.admin)
+        name = 'Агентство «Новый квартал»'
+        self.client.post('/settings/', {'name': name, 'commission_rate': '2.5'})
+        self.client.force_login(self.agent)
+        self.assertContains(self.client.get('/'), name)
+
 class ConcurrentWrites(TransactionTestCase):
     """Two independent PostgreSQL connections race for the same resource."""
     def setUp(self):
@@ -330,3 +567,14 @@ class ConcurrentWrites(TransactionTestCase):
             save_appointment(Appointment(property_id=self.prop.pk,client_id=self.person.pk,agent_id=self.agent.pk,starts_at=start,ends_at=start+timedelta(hours=1)))
         self.race(operation)
         self.assertEqual(Appointment.objects.count(),1)
+
+    def test_concurrent_client_edits_reject_stale_version(self):
+        from .services import save_client
+        def operation():
+            client = Client.objects.get(pk=self.person.pk)
+            client.version = self.person.version
+            client.name = 'Покупатель'
+            save_client(client)
+        self.race(operation)
+        self.person.refresh_from_db()
+        self.assertEqual(self.person.version, 2)

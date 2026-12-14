@@ -1,0 +1,11 @@
+<section class="panel bottom-panel">
+  <div class="section-heading"><h2>Показы и встречи</h2></div>
+  {% include 'crm/_events.html' with empty_text='Предстоящих встреч нет.' show_year=True %}
+</section>
+{% if history %}
+  <section class="panel bottom-panel" id="history">
+    <div class="section-heading"><h2>История встреч</h2></div>
+    {% include 'crm/_events.html' with events=history show_year=True %}
+    {% include 'crm/_pagination.html' with page=history anchor='#history' %}
+  </section>
+{% endif %}

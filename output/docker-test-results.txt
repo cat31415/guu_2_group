@@ -1,5 +1,5 @@
-Found 42 test(s).
 Creating test database for alias 'default' ('test_kvartal')...
+Found 58 test(s).
 Operations to perform:
   Synchronize unmigrated apps: messages, staticfiles
   Apply all migrations: admin, auth, contenttypes, crm, sessions
@@ -25,6 +25,8 @@ Running migrations:
   Applying auth.0011_update_proxy_permissions... OK
   Applying auth.0012_alter_user_first_name_max_length... OK
   Applying crm.0001_initial... OK
+  Applying crm.0002_edit_versions... OK
+  Applying crm.0003_phone_and_sale_validation... OK
   Applying sessions.0001_initial... OK
 System check identified no issues (0 silenced).
 test_01_database_is_postgresql (crm.tests.CRMScenarios.test_01_database_is_postgresql) ... ok
@@ -67,11 +69,27 @@ test_37_photo_delete_is_post_only_and_authorized (crm.tests.CRMScenarios.test_37
 test_38_all_pages_render_and_missing_record_returns_404 (crm.tests.CRMScenarios.test_38_all_pages_render_and_missing_record_returns_404) ... ok
 test_39_seed_is_idempotent_and_never_resets_password (crm.tests.CRMScenarios.test_39_seed_is_idempotent_and_never_resets_password) ... ok
 test_40_calendar_bad_month_is_handled (crm.tests.CRMScenarios.test_40_calendar_bad_month_is_handled) ... ok
+test_agency_name_visible_to_employee (crm.tests.CRMScenarios.test_agency_name_visible_to_employee) ... ok
+test_automatic_changes_invalidate_open_forms (crm.tests.CRMScenarios.test_automatic_changes_invalidate_open_forms) ... ok
+test_calendar_limits_in_moscow_time (crm.tests.CRMScenarios.test_calendar_limits_in_moscow_time) ... ok
+test_duplicate_sale_has_readable_error (crm.tests.CRMScenarios.test_duplicate_sale_has_readable_error) ... ok
+test_edit_opened_before_completion_keeps_unsaved_notes (crm.tests.CRMScenarios.test_edit_opened_before_completion_keeps_unsaved_notes) ... ok
+test_edit_preserves_assignment_relations_and_interval (crm.tests.CRMScenarios.test_edit_preserves_assignment_relations_and_interval) ... ok
+test_legacy_event_outside_range_can_be_corrected (crm.tests.CRMScenarios.test_legacy_event_outside_range_can_be_corrected) ... ok
+test_only_eligible_agents_or_existing_assignment (crm.tests.CRMScenarios.test_only_eligible_agents_or_existing_assignment) ... ok
+test_open_deals_linked_and_manually_cancelled (crm.tests.CRMScenarios.test_open_deals_linked_and_manually_cancelled) ... ok
+test_phone_requires_seven_digits (crm.tests.CRMScenarios.test_phone_requires_seven_digits) ... ok
+test_photo_count_with_csrf_and_no_javascript (crm.tests.CRMScenarios.test_photo_count_with_csrf_and_no_javascript) ... ok
+test_prefill_only_new_event_and_intentional_reassignment (crm.tests.CRMScenarios.test_prefill_only_new_event_and_intentional_reassignment) ... ok
+test_stale_forms_preserve_new_data_and_show_unsaved_input (crm.tests.CRMScenarios.test_stale_forms_preserve_new_data_and_show_unsaved_input) ... ok
+test_upcoming_before_paginated_history_on_both_cards (crm.tests.CRMScenarios.test_upcoming_before_paginated_history_on_both_cards) ... ok
+test_version_required_and_not_refreshed_on_validation_error (crm.tests.CRMScenarios.test_version_required_and_not_refreshed_on_validation_error) ... ok
 test_41_concurrent_sales_allow_exactly_one_completion (crm.tests.ConcurrentWrites.test_41_concurrent_sales_allow_exactly_one_completion) ... ok
 test_42_concurrent_appointments_allow_exactly_one_booking (crm.tests.ConcurrentWrites.test_42_concurrent_appointments_allow_exactly_one_booking) ... ok
+test_concurrent_client_edits_reject_stale_version (crm.tests.ConcurrentWrites.test_concurrent_client_edits_reject_stale_version) ... ok
 
 ----------------------------------------------------------------------
-Ran 42 tests in 2.279s
+Ran 58 tests in 26.822s
 
 OK
 Destroying test database for alias 'default' ('test_kvartal')...

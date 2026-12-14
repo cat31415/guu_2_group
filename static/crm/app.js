@@ -13,8 +13,21 @@
   document.querySelectorAll('form[data-confirm]').forEach(form => {
     form.addEventListener('submit', event => {if (!confirm(form.dataset.confirm)) event.preventDefault();});
   });
+  const photos = document.querySelector('input[data-max-photos]');
+  photos?.addEventListener('change', () => {
+    const limit = Number(photos.dataset.maxPhotos);
+    photos.setCustomValidity(photos.files.length > limit
+      ? 'За один раз можно загрузить не более ' + limit + ' фотографий.' : '');
+    photos.reportValidity();
+  });
   const form = document.querySelector('[data-form-kind="deal"]');
   if (!form) return;
+  const warnings = form.querySelectorAll('[data-open-deals]');
+  const showOpenDeals = () => {
+    warnings.forEach(el => {el.hidden = el.dataset.openDeals !== form.elements.property.value;});
+  };
+  form.elements.property.addEventListener('change', showOpenDeals);
+  showOpenDeals();
   // Exact integer kopecks, independent of floating point and browser locale.
   const hundredths = (value) => {
     const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(value);

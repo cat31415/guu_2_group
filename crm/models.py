@@ -27,6 +27,8 @@ class AgencySettings(models.Model):
         return cls.objects.get_or_create(pk=1)[0]
 
 class Property(models.Model):
+    version = models.PositiveBigIntegerField(default=1, editable=False)
+
     class Kind(models.TextChoices):
         APARTMENT = 'apartment', 'Квартира'
         HOUSE = 'house', 'Дом'
@@ -85,13 +87,18 @@ class PropertyPhoto(models.Model):
         return reverse('photo', args=[self.pk])
 
 class Client(models.Model):
+    version = models.PositiveBigIntegerField(default=1, editable=False)
+
     class Status(models.TextChoices):
         NEW = 'new', 'Новый'
         ACTIVE = 'active', 'В работе'
         CLOSED = 'closed', 'Завершён'
 
     name = models.CharField('Имя клиента', max_length=160)
-    phone = models.CharField('Телефон', max_length=30, validators=[RegexValidator(r'^\+?[\d\s()\-]{7,30}$', 'Введите телефон: от 7 до 30 символов, цифры, +, пробелы, скобки или дефисы.')])
+    phone = models.CharField('Телефон', max_length=30, validators=[
+        RegexValidator(r'^\+?[\d ()-]+\Z', 'Допустимы цифры, пробелы, скобки, дефисы и плюс в начале.'),
+        RegexValidator(r'(?:\D*\d){7}', 'В номере должно быть не менее 7 цифр.'),
+    ])
     email = models.EmailField('Электронная почта', blank=True)
     request = models.TextField('Запрос клиента', blank=True)
     budget = models.DecimalField('Бюджет, ₽', max_digits=14, decimal_places=2, blank=True, null=True, validators=POSITIVE)
@@ -127,6 +134,10 @@ class Interaction(models.Model):
         verbose_name = 'Взаимодействие'
 
 class Appointment(models.Model):
+    MIN_YEAR = 2000
+    MAX_YEAR = 2100
+    version = models.PositiveBigIntegerField(default=1, editable=False)
+
     class Kind(models.TextChoices):
         SHOWING = 'showing', 'Показ'
         SIGNING = 'signing', 'Запланированная сделка'
@@ -150,13 +161,24 @@ class Appointment(models.Model):
         constraints = [models.CheckConstraint(condition=Q(ends_at__gt=F('starts_at')), name='appointment_time_order')]
 
     def clean(self):
+        errors = {}
+        for field in ('starts_at', 'ends_at'):
+            value = getattr(self, field)
+            if value is not None:
+                day = timezone.localdate(value) if timezone.is_aware(value) else value.date()
+                if not self.MIN_YEAR <= day.year <= self.MAX_YEAR:
+                    errors[field] = f'Выберите дату с {self.MIN_YEAR} по {self.MAX_YEAR} год.'
         if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
-            raise ValidationError({'ends_at': 'Окончание должно быть позже начала.'})
+            errors.setdefault('ends_at', 'Окончание должно быть позже начала.')
+        if errors:
+            raise ValidationError(errors)
 
     def get_absolute_url(self):
         return reverse('appointment_detail', args=[self.pk])
 
 class Deal(models.Model):
+    version = models.PositiveBigIntegerField(default=1, editable=False)
+
     class Status(models.TextChoices):
         DRAFT = 'draft', 'Подготовка'
         SIGNED = 'signed', 'Подписана'
@@ -179,7 +201,11 @@ class Deal(models.Model):
         verbose_name = 'Сделка'
         constraints = [
             models.CheckConstraint(condition=Q(amount__gt=0, rate__gte=0, rate__lte=100, commission_amount__gte=0), name='deal_positive_values'),
-            models.UniqueConstraint(fields=['property'], condition=Q(status='completed'), name='one_completed_deal_per_property'),
+            models.UniqueConstraint(
+                fields=['property'], condition=Q(status='completed'),
+                name='one_completed_deal_per_property',
+                violation_error_message='Объект уже продан. Повторно завершить продажу нельзя.',
+            ),
         ]
 
     def save(self, *args, **kwargs):

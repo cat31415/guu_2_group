@@ -1,0 +1,8 @@
+{% extends 'crm/base.html' %}
+{% block content %}
+  <section class="panel narrow-panel">
+    <h1>{{ page_title }}</h1>
+    <p role="alert">За один раз можно загрузить не более {{ limit }} фотографий. Изменения не сохранены.</p>
+    <a class="btn" href="{{ request.path }}">Вернуться к форме</a>
+  </section>
+{% endblock %}
